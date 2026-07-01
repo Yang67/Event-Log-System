@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event Log System</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 24px; color: #333; }
+    h1 { margin-bottom: 24px; font-size: 1.5rem; }
+    section { margin-bottom: 32px; }
+    h2 { font-size: 1rem; margin-bottom: 12px; color: #555; }
+    label { display: block; margin-bottom: 4px; font-size: 0.875rem; }
+    select, input, textarea { width: 100%; padding: 8px; margin-bottom: 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.875rem; }
+    textarea { min-height: 80px; resize: vertical; }
+    button { padding: 8px 16px; background: #2563eb; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 0.875rem; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .filter-row { display: flex; align-items: center; gap: 12px; }
+    .filter-row select { width: auto; min-width: 160px; margin-bottom: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e5e7eb; }
+    th { background: #f9fafb; font-weight: 600; }
+    .type-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; }
+    .type-user_action { background: #dbeafe; color: #1d4ed8; }
+    .type-system { background: #e0e7ff; color: #4338ca; }
+    .type-error { background: #fee2e2; color: #b91c1c; }
+    .type-info { background: #d1fae5; color: #047857; }
+    .empty { color: #9ca3af; padding: 24px; text-align: center; }
+    .error-msg { color: #b91c1c; font-size: 0.875rem; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <h1>Event Log System</h1>
+
+    <section>
+      <h2>新建事件</h2>
+      <form @submit.prevent="createEvent">
+        <label for="type">类型</label>
+        <select id="type" v-model="form.type" required>
+          <option value="user_action">user_action</option>
+          <option value="system">system</option>
+          <option value="error">error</option>
+          <option value="info">info</option>
+        </select>
+
+        <label for="source">来源</label>
+        <input id="source" v-model="form.source" placeholder="web_client">
+
+        <label for="message">消息</label>
+        <textarea id="message" v-model="form.message" required placeholder="输入事件描述..."></textarea>
+
+        <button type="submit" :disabled="submitting">{{ submitting ? '提交中...' : '创建事件' }}</button>
+        <p v-if="formError" class="error-msg">{{ formError }}</p>
+      </form>
+    </section>
+
+    <section>
+      <div class="filter-row">
+        <h2>事件列表</h2>
+        <select v-model="filterType" @change="fetchEvents">
+          <option value="">全部</option>
+          <option value="user_action">user_action</option>
+          <option value="system">system</option>
+          <option value="error">error</option>
+          <option value="info">info</option>
+        </select>
+      </div>
+
+      <p v-if="loading" class="empty">加载中...</p>
+      <p v-else-if="events.length === 0" class="empty">暂无事件</p>
+      <table v-else>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>类型</th>
+            <th>消息</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="event in events" :key="event.id">
+            <td>{{ formatTime(event.timestamp) }}</td>
+            <td><span class="type-badge" :class="'type-' + event.type">{{ event.type }}</span></td>
+            <td>{{ event.message }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const events = ref([]);
+        const filterType = ref('');
+        const loading = ref(false);
+        const submitting = ref(false);
+        const formError = ref('');
+        const form = ref({
+          type: 'user_action',
+          source: 'web_client',
+          message: ''
+        });
+
+        function formatTime(ts) {
+          return new Date(ts).toLocaleString();
+        }
+
+        async function fetchEvents() {
+          loading.value = true;
+          formError.value = '';
+          try {
+            const url = filterType.value
+              ? '/events?type=' + encodeURIComponent(filterType.value)
+              : '/events';
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('加载失败');
+            events.value = await res.json();
+          } catch (e) {
+            formError.value = e.message;
+          } finally {
+            loading.value = false;
+          }
+        }
+
+        async function createEvent() {
+          submitting.value = true;
+          formError.value = '';
+          try {
+            const res = await fetch('/events', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(form.value)
+            });
+            if (!res.ok) {
+              const err = await res.json();
+              throw new Error(err.error || '创建失败');
+            }
+            form.value.message = '';
+            await fetchEvents();
+          } catch (e) {
+            formError.value = e.message;
+          } finally {
+            submitting.value = false;
+          }
+        }
+
+        onMounted(fetchEvents);
+
+        return {
+          events,
+          filterType,
+          loading,
+          submitting,
+          formError,
+          form,
+          formatTime,
+          fetchEvents,
+          createEvent
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
